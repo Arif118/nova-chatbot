@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="style.css">
+
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0b1120">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <title>Nova AI</title>
+</head>
+
+<body>
+  <aside class="sidebar">
+    <div class="logo">✦ Nova AI</div>
+
+    <button class="new-chat" id="new-chat">
+    + New Chat
+    </button>
+
+    <p>RECENT CHATS</p>
+
+    <div class="history" id="history-list"></div>
+
+  </aside>
+  <main class="main">
+    <header>Nova AI <span>●</span></header>
+    <section class="chat">
+      <div class="message bot">
+        <div class="avatar">AI</div>
+        <div class="content">
+          <h3>Hello! 👋</h3>
+          I'm Nova, your AI assistant. How can I help you today?
+        </div>
+      </div>
+
+    </section>
+    <div class="input-area">
+      <div class="input-box">
+        <input type="text" id="message-input" placeholder="Message Nova AI..." >
+        <button id="send-button">➤</button>
+      </div>
+      <div class="footer">AI can make mistakes. Verify important information.</div>
+    </div>
+  </main>
+  <script>
+const STORAGE_KEY = "nova_conversations";
+
+let conversations = JSON.parse(
+    localStorage.getItem(STORAGE_KEY) || "[]"
+);
+
+let activeId = null;
+
+const chat = document.querySelector(".chat");
+const input = document.querySelector("#message-input");
+const button = document.querySelector("#send-button");
+const historyList = document.querySelector("#history-list");
+
+function saveData() {
+    localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(conversations)
+    );
+}
+
+function createChat() {
+    const id = crypto.randomUUID();
+
+    conversations.unshift({
+        id,
+        title: "New Chat",
+        messages: []
+    });
+
+    activeId = id;
+    saveData();
+    renderAll();
+}
+
+function getActiveChat() {
+    return conversations.find(c => c.id === activeId);
+}
+
+function renderAll() {
+    historyList.innerHTML = "";
+
+    conversations.forEach(conversation => {
+        const item = document.createElement("button");
+        item.className = "history-item";
+        item.textContent = conversation.title;
+
+        item.onclick = () => {
+            activeId = conversation.id;
+            renderAll();
+        };
+
+        historyList.appendChild(item);
+    });
+
+    chat.innerHTML = "";
+
+    const current = getActiveChat();
+    if (!current) return;
+
+    current.messages.forEach(message => {
+        const div = document.createElement("div");
+
+        if (message.role === "user") {
+            div.className = "user";
+            div.textContent = message.content;
+        } else {
+            div.className = "message bot";
+
+            const avatar = document.createElement("div");
+            avatar.className = "avatar";
+            avatar.textContent = "AI";
+
+            const content = document.createElement("div");
+            content.className = "content";
+            content.textContent = message.content;
+
+            div.append(avatar, content);
+        }
+
+        chat.appendChild(div);
+    });
+
+    chat.scrollTop = chat.scrollHeight;
+}
+
+async function sendMessage() {
+    const message = input.value.trim();
+    if (!message || button.disabled) return;
+
+    let current = getActiveChat();
+
+    if (!current) {
+        createChat();
+        current = getActiveChat();
+    }
+
+    current.messages.push({
+        role: "user",
+        content: message
+    });
+
+    if (current.title === "New Chat") {
+        current.title = message.slice(0, 30);
+    }
+
+    input.value = "";
+    saveData();
+    renderAll();
+
+    button.disabled = true;
+    button.textContent = "...";
+
+    const loading = document.createElement("div");
+    loading.className = "message bot";
+    loading.textContent = "Nova is thinking...";
+    chat.appendChild(loading);
+
+    try {
+        const response = await fetch("/api/chat", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                message: message,
+                history: current.messages.slice(0, -1)
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error("Server error: " + response.status);
+        }
+
+        const data = await response.json();
+
+        current.messages.push({
+            role: "assistant",
+            content: data.reply
+        });
+
+        saveData();
+
+    } catch (error) {
+        current.messages.push({
+            role: "assistant",
+            content: "Sorry, I couldn't connect to Nova. Please try again."
+        });
+
+        console.error(error);
+
+    } finally {
+        button.disabled = false;
+        button.textContent = "➤";
+        renderAll();
+        input.focus();
+    }
+}
+
+document.querySelector("#new-chat").addEventListener(
+    "click",
+    createChat
+);
+
+button.addEventListener("click", sendMessage);
+
+input.addEventListener("keydown", event => {
+    if (event.key === "Enter") sendMessage();
+});
+
+if (conversations.length > 0) {
+    activeId = conversations[0].id;
+} else {
+    createChat();
+}
+
+renderAll();
+
+// Register service worker
+if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js")
+        .catch(console.error);
+}
+</script>
+</body>
+</html>
