@@ -83,4 +83,10 @@ def home():
 @app.get("/style.css")
 def css():
     return FileResponse(BASE_DIR / "style.css")
-FastAPI
+
+@app.get("/.well-known/assetlinks.json")
+async def assetlinks():
+    return FileResponse(
+        BASE_DIR / ".well-known" / "assetlinks.json",
+        media_type="application/json"
+    )
